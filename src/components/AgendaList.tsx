@@ -1,8 +1,9 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { 
   AcademicEvent, 
   getCategoryInfo, 
-  EventCategory 
+  EventCategory,
+  MONTHS_DATA
 } from '../data/calendarData';
 import { 
   Search, 
@@ -14,7 +15,12 @@ import {
   GraduationCap,
   ShieldAlert,
   Award,
-  Users
+  Users,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Layers,
+  CalendarDays
 } from 'lucide-react';
 
 interface AgendaListProps {
@@ -25,6 +31,7 @@ interface AgendaListProps {
   setSearchQuery: (query: string) => void;
   highlightedEventId: string | null;
   onSelectEvent: (event: AcademicEvent) => void;
+  activeMonthIndex?: number | null;
 }
 
 export const AgendaList: React.FC<AgendaListProps> = ({
@@ -35,29 +42,68 @@ export const AgendaList: React.FC<AgendaListProps> = ({
   setSearchQuery,
   highlightedEventId,
   onSelectEvent,
+  activeMonthIndex = 0,
 }) => {
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Auto-scroll to highlighted event when user clicks a date on calendar
+  // View preferences
+  const [scope, setScope] = useState<'month' | 'all'>('month'); // default to 'month' for instant tidy look!
+  const [typeFilter, setTypeFilter] = useState<'all' | 'akademik' | 'penjaminan_mutu' | 'libur' | 'maba'>('all');
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  // Sections collapse state
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  const toggleSection = (section: string) => {
+    setCollapsedSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
+
+  const toggleExpandItem = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  // Auto-scroll and auto-expand when highlightedEventId changes
   useEffect(() => {
-    if (highlightedEventId && itemRefs.current[highlightedEventId]) {
-      itemRefs.current[highlightedEventId]?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-      });
+    if (highlightedEventId) {
+      setExpandedIds(prev => ({ ...prev, [highlightedEventId]: true }));
+      if (itemRefs.current[highlightedEventId]) {
+        itemRefs.current[highlightedEventId]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+        });
+      }
     }
   }, [highlightedEventId]);
 
-  // Filter events based on semester, category, and search query
+  const activeMonthName = activeMonthIndex !== null && MONTHS_DATA[activeMonthIndex]
+    ? MONTHS_DATA[activeMonthIndex].name
+    : 'Bulan Ini';
+
+  // Filter events
   const filteredEvents = events.filter((evt) => {
+    // Scope filter (Month vs All)
+    if (scope === 'month' && activeMonthIndex !== null) {
+      if (evt.monthIndex !== activeMonthIndex && evt.category !== 'maba') {
+        return false;
+      }
+    }
+
     // Semester filter
-    if (selectedSemester !== 'all') {
+    if (scope === 'all' && selectedSemester !== 'all') {
       if (evt.semester !== 'both' && evt.semester !== selectedSemester) {
         return false;
       }
     }
 
-    // Category filter
+    // Type filter tab
+    if (typeFilter !== 'all') {
+      if (evt.type !== typeFilter) {
+        return false;
+      }
+    }
+
+    // Category filter from top legend
     if (activeCategory !== 'all') {
       if (evt.category !== activeCategory) {
         return false;
@@ -76,7 +122,7 @@ export const AgendaList: React.FC<AgendaListProps> = ({
     return true;
   });
 
-  // Group filtered events by section
+  // Group filtered events
   const akademikEvents = filteredEvents.filter(e => e.type === 'akademik');
   const mutuEvents = filteredEvents.filter(e => e.type === 'penjaminan_mutu');
   const liburEvents = filteredEvents.filter(e => e.type === 'libur');
@@ -93,110 +139,216 @@ export const AgendaList: React.FC<AgendaListProps> = ({
     return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${start}/${end}&details=${details}&location=${location}`;
   };
 
-  const renderEventCard = (evt: AcademicEvent) => {
-    const cat = getCategoryInfo(evt.category);
+  const renderCompactEventRow = (evt: AcademicEvent) => {
+    const cat = getCategoryInfo(evt?.category);
     const isSelected = highlightedEventId === evt.id;
+    const isExpanded = Boolean(expandedIds[evt.id] || isSelected);
 
     return (
       <div
         key={evt.id}
         ref={(el) => { itemRefs.current[evt.id] = el; }}
         onClick={() => onSelectEvent(evt)}
-        className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer relative ${
+        className={`rounded-xl border transition-all cursor-pointer overflow-hidden ${
           isSelected
-            ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-400/40 shadow-sm'
-            : 'bg-white border-slate-200/90 hover:border-emerald-300 hover:shadow-xs'
+            ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-400/40 shadow-xs'
+            : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-slate-50/70'
         }`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2">
-          {/* Category badge & Semester */}
-          <div className="flex items-center flex-wrap gap-1.5">
-            <span className={`text-[10px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded-md ${cat?.bgClass || 'bg-emerald-100'} ${cat?.textClass || 'text-emerald-950'} border ${cat?.borderClass || 'border-emerald-300'}`}>
-              {cat?.badgeLabel || 'Akademik'}
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-              {evt.semester === 'both' ? 'Smt Ganjil & Genap' : evt.semester === 'ganjil' ? 'Smt Ganjil' : 'Smt Genap'}
-            </span>
-            {evt.isImportantDeadline && (
-              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 text-rose-600" />
-                Tenggat Penting
-              </span>
-            )}
+        {/* Main compact row */}
+        <div className="p-2.5 sm:p-3 flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {/* Category indicator dot / badge */}
+            <span 
+              className={`w-2.5 h-2.5 rounded-full mt-1 flex-shrink-0 ${cat?.dotColor || 'bg-emerald-500'}`}
+              title={cat?.name || 'Kategori'}
+            ></span>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center flex-wrap gap-1.5 mb-0.5">
+                <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  {evt.dateStr}
+                </span>
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${cat?.bgClass || 'bg-slate-100'} ${cat?.textClass || 'text-slate-800'} border ${cat?.borderClass || 'border-slate-300'}`}>
+                  {cat?.badgeLabel || 'Agenda'}
+                </span>
+                {evt.isImportantDeadline && (
+                  <span className="text-[10px] font-black text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200 flex items-center gap-0.5">
+                    <AlertTriangle className="w-2.5 h-2.5 text-rose-600" />
+                    Tenggat
+                  </span>
+                )}
+              </div>
+
+              <h4 className={`text-xs sm:text-[13px] font-bold leading-tight ${isSelected ? 'text-amber-950 font-black' : 'text-slate-900'} truncate`}>
+                {evt.title}
+              </h4>
+            </div>
           </div>
 
-          {/* Date Badge */}
-          <div className="flex items-center gap-1 text-emerald-800 font-bold text-xs bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200 self-start sm:self-auto flex-shrink-0">
-            <CalendarIcon className="w-3.5 h-3.5 text-emerald-700" />
-            <span>{evt.dateStr}</span>
-          </div>
-        </div>
-
-        {/* Title */}
-        <h4 className={`text-sm font-bold leading-snug ${isSelected ? 'text-amber-950' : 'text-slate-900'}`}>
-          {evt.title}
-        </h4>
-
-        {/* Description */}
-        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-          {evt.description}
-        </p>
-
-        {/* Quick Footer Action */}
-        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-          <span className="text-[11px] text-emerald-700 font-semibold group flex items-center gap-1">
-            <CheckCircle2 className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-600' : 'text-emerald-600'}`} />
-            {isSelected ? 'Sedang Disorot di Kalender' : 'Klik untuk lihat di Kalender'}
-          </span>
-
-          <a
-            href={createGoogleCalendarLink(evt)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="text-[11px] text-slate-500 hover:text-emerald-700 flex items-center gap-1 font-medium transition-colors hover:underline no-print"
-            title="Tambahkan ke Google Calendar Anda"
+          {/* Toggle expand button */}
+          <button
+            type="button"
+            onClick={(e) => toggleExpandItem(evt.id, e)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0"
+            title={isExpanded ? 'Sembunyikan detail' : 'Lihat detail lengkap'}
           >
-            <span>+ Google Calendar</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+            {isExpanded ? (
+              <ChevronUp className="w-4 h-4 text-emerald-700" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-500" />
+            )}
+          </button>
         </div>
+
+        {/* Collapsible detail panel */}
+        {isExpanded && (
+          <div className="px-3 pb-3 pt-1 border-t border-slate-100 text-xs bg-slate-50/50">
+            <p className="text-slate-600 text-xs leading-relaxed">
+              {evt.description}
+            </p>
+
+            <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{isSelected ? 'Disorot di Kalender' : 'Klik kartu untuk sorot'}</span>
+              </span>
+
+              <a
+                href={createGoogleCalendarLink(evt)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-[11px] font-bold text-slate-600 hover:text-emerald-700 flex items-center gap-1 hover:underline"
+                title="Tambahkan agenda ini ke Google Calendar"
+              >
+                <span>+ Google Cal</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div className="bg-slate-50/70 rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col h-full shadow-xs">
-      {/* Header and Search */}
-      <div className="mb-4">
+    <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 flex flex-col h-full shadow-xs">
+      
+      {/* Header & Scope Switcher */}
+      <div className="mb-3">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div>
-            <h3 className="font-extrabold text-base text-slate-900 tracking-tight flex items-center gap-2">
+            <h3 className="font-black text-sm sm:text-base text-slate-900 tracking-tight flex items-center gap-2">
               <span>Penjelasan & Rincian Agenda</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
                 {filteredEvents.length} Agenda
               </span>
             </h3>
-            <p className="text-xs text-slate-500">
-              Sinkron otomatis dengan tanggal kalender di sisi kiri
+            <p className="text-[11px] text-slate-500">
+              Tersinkronisasi langsung dengan tanggal di kalender
             </p>
           </div>
         </div>
 
-        {/* Search Input */}
+        {/* Scope Pill Toggle: Bulan Aktif vs Semua Agenda */}
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl mb-2.5 text-xs font-bold">
+          <button
+            onClick={() => setScope('month')}
+            className={`py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              scope === 'month'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5" />
+            <span className="truncate">Bulan {activeMonthName.split(' ')[0]}</span>
+          </button>
+          <button
+            onClick={() => setScope('all')}
+            className={`py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              scope === 'all'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Semua Agenda (37)</span>
+          </button>
+        </div>
+
+        {/* Type Filter Pills (Akademik, Mutu, Libur, Maba) */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar text-[11px] font-semibold">
+          <button
+            onClick={() => setTypeFilter('all')}
+            className={`px-2.5 py-1 rounded-lg transition-colors flex-shrink-0 ${
+              typeFilter === 'all'
+                ? 'bg-slate-800 text-white font-bold'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            Semua
+          </button>
+          <button
+            onClick={() => setTypeFilter('akademik')}
+            className={`px-2.5 py-1 rounded-lg transition-colors flex-shrink-0 flex items-center gap-1 ${
+              typeFilter === 'akademik'
+                ? 'bg-emerald-700 text-white font-bold'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            <GraduationCap className="w-3 h-3" />
+            <span>Akademik</span>
+          </button>
+          <button
+            onClick={() => setTypeFilter('penjaminan_mutu')}
+            className={`px-2.5 py-1 rounded-lg transition-colors flex-shrink-0 flex items-center gap-1 ${
+              typeFilter === 'penjaminan_mutu'
+                ? 'bg-teal-700 text-white font-bold'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            <Award className="w-3 h-3" />
+            <span>Mutu</span>
+          </button>
+          <button
+            onClick={() => setTypeFilter('libur')}
+            className={`px-2.5 py-1 rounded-lg transition-colors flex-shrink-0 flex items-center gap-1 ${
+              typeFilter === 'libur'
+                ? 'bg-rose-700 text-white font-bold'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            <ShieldAlert className="w-3 h-3" />
+            <span>Libur</span>
+          </button>
+          <button
+            onClick={() => setTypeFilter('maba')}
+            className={`px-2.5 py-1 rounded-lg transition-colors flex-shrink-0 flex items-center gap-1 ${
+              typeFilter === 'maba'
+                ? 'bg-indigo-700 text-white font-bold'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            <Users className="w-3 h-3" />
+            <span>Maba</span>
+          </button>
+        </div>
+
+        {/* Compact Search Input */}
         <div className="relative mt-2">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari agenda (misal: KRS, UTS, UKT, Wisuda, Yudisium)..."
-            className="w-full pl-9 pr-4 py-2 bg-white text-xs text-slate-800 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 placeholder-slate-400 transition-all"
+            placeholder="Cari kata kunci (KRS, UTS, UKT, Wisuda)..."
+            className="w-full pl-8 pr-7 py-1.5 bg-slate-50 text-xs text-slate-800 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 placeholder-slate-400"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 font-bold"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 font-bold"
             >
               &times;
             </button>
@@ -204,72 +356,126 @@ export const AgendaList: React.FC<AgendaListProps> = ({
         </div>
       </div>
 
-      {/* Events Container */}
-      <div className="space-y-6 flex-1 overflow-y-auto pr-1">
+      {/* Events List Container (Clean compact scroll) */}
+      <div className="space-y-4 flex-1 overflow-y-auto pr-1">
         {filteredEvents.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-2xl border border-dashed border-slate-300 p-6">
-            <p className="text-sm font-semibold text-slate-600">Tidak ada agenda yang cocok</p>
-            <p className="text-xs text-slate-400 mt-1">Coba ubah kata kunci pencarian atau reset filter kategori.</p>
+          <div className="text-center py-8 bg-slate-50 rounded-2xl border border-dashed border-slate-300 p-4">
+            <p className="text-xs font-bold text-slate-700">Tidak ada agenda pada filter ini</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Klik tab <strong>"Semua Agenda"</strong> di atas atau reset pencarian.
+            </p>
           </div>
         ) : (
           <>
-            {/* Section 1: Kegiatan Akademik */}
+            {/* 1. Kegiatan Akademik */}
             {akademikEvents.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 mb-2.5 pb-1 border-b border-emerald-200">
-                  <GraduationCap className="w-4 h-4 text-emerald-700" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-emerald-950">
-                    Kegiatan Akademik ({akademikEvents.length})
-                  </h4>
-                </div>
-                <div className="space-y-2.5">
-                  {akademikEvents.map(renderEventCard)}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection('akademik')}
+                  className="w-full flex items-center justify-between py-1 px-1.5 mb-1.5 rounded-lg hover:bg-slate-100 text-left transition-colors border-b border-emerald-100"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5 text-emerald-700" />
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-950">
+                      Kegiatan Akademik ({akademikEvents.length})
+                    </span>
+                  </div>
+                  {collapsedSections['akademik'] ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                {!collapsedSections['akademik'] && (
+                  <div className="space-y-1.5">
+                    {akademikEvents.map(renderCompactEventRow)}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Section 2: Penjaminan Mutu */}
+            {/* 2. Kegiatan Penjaminan Mutu */}
             {mutuEvents.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 mb-2.5 pb-1 border-b border-teal-200">
-                  <Award className="w-4 h-4 text-teal-700" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-teal-950">
-                    Kegiatan Penjaminan Mutu ({mutuEvents.length})
-                  </h4>
-                </div>
-                <div className="space-y-2.5">
-                  {mutuEvents.map(renderEventCard)}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection('mutu')}
+                  className="w-full flex items-center justify-between py-1 px-1.5 mb-1.5 rounded-lg hover:bg-slate-100 text-left transition-colors border-b border-teal-100"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 text-teal-700" />
+                    <span className="text-xs font-black uppercase tracking-wider text-teal-950">
+                      Penjaminan Mutu ({mutuEvents.length})
+                    </span>
+                  </div>
+                  {collapsedSections['mutu'] ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                {!collapsedSections['mutu'] && (
+                  <div className="space-y-1.5">
+                    {mutuEvents.map(renderCompactEventRow)}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Section 3: Hari Libur & Hari Besar */}
+            {/* 3. Hari Libur & Hari Besar */}
             {liburEvents.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 mb-2.5 pb-1 border-b border-rose-200">
-                  <ShieldAlert className="w-4 h-4 text-rose-700" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-rose-950">
-                    Hari Libur Nasional & Peringatan Kampus ({liburEvents.length})
-                  </h4>
-                </div>
-                <div className="space-y-2.5">
-                  {liburEvents.map(renderEventCard)}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection('libur')}
+                  className="w-full flex items-center justify-between py-1 px-1.5 mb-1.5 rounded-lg hover:bg-slate-100 text-left transition-colors border-b border-rose-100"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
+                    <span className="text-xs font-black uppercase tracking-wider text-rose-950">
+                      Libur Nasional & Peringatan ({liburEvents.length})
+                    </span>
+                  </div>
+                  {collapsedSections['libur'] ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                {!collapsedSections['libur'] && (
+                  <div className="space-y-1.5">
+                    {liburEvents.map(renderCompactEventRow)}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Section 4: Kegiatan Penerimaan Mahasiswa Baru */}
+            {/* 4. Mahasiswa Baru */}
             {mabaEvents.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 mb-2.5 pb-1 border-b border-indigo-200">
-                  <Users className="w-4 h-4 text-indigo-700" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-indigo-950">
-                    Kegiatan Mahasiswa Baru (SNPMB & SEMA) ({mabaEvents.length})
-                  </h4>
-                </div>
-                <div className="space-y-2.5">
-                  {mabaEvents.map(renderEventCard)}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection('maba')}
+                  className="w-full flex items-center justify-between py-1 px-1.5 mb-1.5 rounded-lg hover:bg-slate-100 text-left transition-colors border-b border-indigo-100"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-indigo-700" />
+                    <span className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                      Penerimaan MABA ({mabaEvents.length})
+                    </span>
+                  </div>
+                  {collapsedSections['maba'] ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                {!collapsedSections['maba'] && (
+                  <div className="space-y-1.5">
+                    {mabaEvents.map(renderCompactEventRow)}
+                  </div>
+                )}
               </div>
             )}
           </>
